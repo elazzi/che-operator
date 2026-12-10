@@ -1,0 +1,125 @@
+#
+# Copyright (c) 2026 Eclipse Che MicroK8s Enterprise Profile Contributors
+# This program and the accompanying materials are made
+# available under the terms of the Eclipse Public License 2.0
+# which is available at https://www.eclipse.org/legal/epl-2.0/
+#
+# SPDX-License-Identifier: EPL-2.0
+#
+# Ready-to-apply Eclipse Che v2 CheCluster profile for Ubuntu MicroK8s with:
+#   - Calico BGP non-NAT routable IPv4 pod networking
+#   - Dell PowerStore CSI per-workspace RWO block storage + persistent home
+#   - Azure Entra ID OIDC (id_token) + Redis-backed oauth2-proxy sessions
+#   - Global che-agent initContainer injection for native Windows Remote-SSH
+#   - GitHub Copilot Enterprise-only AI RBAC + Entra group-scoped templates
+#
+# Companion repository: https://github.com/elazzi/che-microk8s-extensions
+#
+
+apiVersion: org.eclipse.che/v2
+kind: CheCluster
+metadata:
+  name: eclipse-che
+  namespace: eclipse-che
+  labels:
+    app.kubernetes.io/part-of: che.eclipse.org
+spec:
+  components:
+    pluginRegistry:
+      disableInternalRegistry: true
+    devfileRegistry:
+      disableInternalRegistry: true
+    dashboard:
+      logLevel: INFO
+      deployment:
+        containers:
+          - name: che-dashboard
+            image: ghcr.io/elazzi/che-dashboard:microk8s-enterprise
+            env:
+              - name: CHE_AI_COPILOT_ENTERPRISE_ONLY
+                value: "true"
+              - name: CHE_TEMPLATES_NAMESPACE
+                value: "che-templates"
+              - name: CHE_REQUIRE_TEMPLATE_GROUP_RBAC
+                value: "true"
+              - name: CHE_COPILOT_ENTRA_GROUPS
+                value: "entra-group:<OID-COPILOT-ENTERPRISE>"
+  devEnvironments:
+    defaultNamespace:
+      template: <username>-che
+      autoProvision: true
+    # Server-side che-lifecycle-controller manages unified idle autostop across
+    # both browser che-code and Native Windows VS Code Remote-SSH.
+    secondsOfInactivityBeforeIdling: -1
+    secondsOfRunBeforeIdling: -1
+    startTimeoutSeconds: 300
+    maxNumberOfRunningWorkspacesPerUser: 3
+    storage:
+      pvcStrategy: per-workspace
+      perWorkspaceStrategyPvcConfig:
+        storageClass: powerstore-ext4
+        claimSize: 30Gi
+        storageAccessMode:
+          - ReadWriteOnce
+    persistUserHome:
+      enabled: true
+    security:
+      podSecurityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+    workspacesPodAnnotations:
+      cni.projectcalico.org/ipv4pools: '["che-workspaces-routable"]'
+    networking:
+      networkPolicy:
+        # Replaced with Zero-Trust NetworkPolicies from elazzi/che-microk8s-extensions
+        enabled: false
+    initContainers:
+      - name: che-agent-injector
+        image: ghcr.io/elazzi/che-agent:latest
+        imagePullPolicy: IfNotPresent
+        command:
+          - /bin/sh
+          - -ec
+          - |
+            mkdir -p /che-agent/bin
+            cp /usr/local/bin/che-agent /che-agent/bin/che-agent
+            chmod 0755 /che-agent/bin/che-agent
+        volumeMounts:
+          - name: che-agent-bin
+            mountPath: /che-agent
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+  networking:
+    domain: <CHE_DOMAIN>
+    hostname: che.<CHE_DOMAIN>
+    ingressClassName: public
+    tlsSecretName: che-tls
+    auth:
+      identityProviderURL: https://login.microsoftonline.com/<AZURE_ENTRA_TENANT_ID>/v2.0
+      oAuthClientName: <CHE_APP_CLIENT_ID>
+      oAuthSecret: che-entra-oidc-secret
+      identityToken: id_token
+      oAuthScope: "openid profile email"
+      gateway:
+        deployment:
+          containers:
+            - name: oauth-proxy
+              env:
+                - name: OAUTH2_PROXY_SESSION_STORE_TYPE
+                  value: "redis"
+                - name: OAUTH2_PROXY_REDIS_CONNECTION_URL
+                  value: "redis://che-redis.eclipse-che.svc:6379"
+    networkPolicy:
+      enabled: false
+  containerRegistry: {}
+  gitServices: {}
