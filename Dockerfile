@@ -16,21 +16,27 @@ USER root
 ENV GOPATH=/go
 ENV GOROOT=/usr/local/go
 ENV CGO_ENABLED=1
-ENV GO_VERSION=1.26.5
+ENV GO_VERSION=1.26.12
 ENV PATH=$PATH:$GOROOT/bin:/usr/local/bin
 
 ARG SKIP_TESTS="false"
 
 RUN dnf install -y gcc make curl && dnf clean all
 
-# go v1.26.5 installation
+# go v1.26.12 installation with pinned per-architecture SHA256 verification
 RUN ARCH="$(uname -m)" && \
     if [ "${ARCH}" = "x86_64" ]; then \
         ARCH="amd64"; \
+        GO_SHA256="625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"; \
     elif [ "${ARCH}" = "aarch64" ]; then \
         ARCH="arm64"; \
+        GO_SHA256="f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428"; \
+    else \
+        echo "Unsupported architecture: ${ARCH}" >&2; \
+        exit 1; \
     fi && \
     curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -o go.tar.gz && \
+    echo "${GO_SHA256}  go.tar.gz" | sha256sum -c - && \
     tar -C /usr/local -xzf go.tar.gz && \
     rm go.tar.gz && \
     go version
