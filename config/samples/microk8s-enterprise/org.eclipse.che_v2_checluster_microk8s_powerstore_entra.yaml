@@ -54,6 +54,13 @@ spec:
     secondsOfRunBeforeIdling: -1
     startTimeoutSeconds: 300
     maxNumberOfRunningWorkspacesPerUser: 3
+    defaultContainerResources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
     storage:
       pvcStrategy: per-workspace
       perWorkspaceStrategyPvcConfig:
@@ -75,7 +82,7 @@ spec:
         enabled: false
     initContainers:
       - name: che-agent-injector
-        image: ghcr.io/elazzi/che-agent:latest
+        image: ghcr.io/elazzi/che-agent:v2.0.2
         imagePullPolicy: IfNotPresent
         command:
           - /bin/sh
